@@ -31,6 +31,7 @@ import { CategoriesSection } from "@/components/CategoriesSection";
 import { BudgetsSection } from "@/components/BudgetsSection";
 import { ReportTrend } from "@/components/ReportTrend";
 import { ReportExport } from "@/components/ReportExport";
+import { getBudgets, getBudgetUsage } from "@/services/budgetService";
 
 import { getDashboardSummary } from "@/services/dashboardService";
 import { getIncomes } from "@/services/incomeService";
@@ -104,6 +105,7 @@ function DashboardPage() {
 const [endDate, setEndDate] = useState(() => toInputDate(new Date()));
 
   const [summary, setSummary] = useState({ totalIncome: 0, totalExpense: 0, balance: 0 });
+  const [budget, setBudget] = useState({ remaining: 0, count: 0 });
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(false);
 
@@ -116,6 +118,22 @@ const fetchDashboardData = async (start, end) => {
         totalExpense: Number(summaryData.totalExpense || 0),
         balance: Number(summaryData.balance || 0),
       });
+
+      try {
+  const today = toInputDate(new Date());
+  const budgets = await getBudgets();
+  const active = budgets.filter(
+    (b) => String(b.start_date).slice(0, 10) <= today && today <= String(b.end_date).slice(0, 10)
+  );
+  const results = await Promise.allSettled(active.map((b) => getBudgetUsage(b.id)));
+  const usages = results.filter((r) => r.status === "fulfilled").map((r) => r.value);
+  setBudget({
+    remaining: usages.reduce((s, u) => s + Math.max(0, Number(u.remaining_amount)), 0),
+    count: active.length,
+  });
+} catch {
+  setBudget({ remaining: 0, count: 0 });
+}
 
       const [incRes, expRes] = await Promise.all([
       getIncomes({ limit: 30, start_date: start, end_date: end }).catch(() => ({ incomes: [] })),
@@ -188,6 +206,7 @@ const fetchDashboardData = async (start, end) => {
     income={summary.totalIncome}
     expense={summary.totalExpense}
     balance={summary.balance}
+    budget={budget}
     transactions={transactions}
     loading={loading}
     startDate={startDate}
@@ -215,7 +234,7 @@ function PageTitle({ title, text }) {
 }
 
 
-function Overview({ name, income, expense, balance, transactions, loading, startDate, endDate, onStartDateChange, onEndDateChange, onGo }) {
+function Overview({ name, income, expense, balance, budget, transactions, loading, startDate, endDate, onStartDateChange, onEndDateChange, onGo }) {
   const incomeCount = transactions.filter((t) => t.type === "income").length;
   const expenseCount = transactions.filter((t) => t.type === "expense").length;
 
@@ -258,7 +277,13 @@ function Overview({ name, income, expense, balance, transactions, loading, start
         <Stat label="Tổng thu nhập" value={money(income)} note={incomeCount ? `${incomeCount} khoản thu` : "Chưa có khoản thu nào"} tone="sage" icon={<TrendingUp />} />
         <Stat label="Tổng chi tiêu" value={money(expense)} note={expenseCount ? `${expenseCount} khoản chi` : "Chưa có khoản chi nào"} tone="peach" icon={<TrendingDown />} />
         <Stat label="Số dư hiện tại" value={money(balance)} note={!transactions.length ? "Chưa có giao dịch" : balance >= 0 ? "Bạn đang đi đúng hướng" : "Chi tiêu đang vượt thu nhập"} tone="lavender" icon={<CircleDollarSign />} />
-        <Stat label="Ngân sách còn lại" value={money(0)} note="Chưa thiết lập ngân sách" tone="sand" icon={<PiggyBank />} />
+        <Stat
+  label="Ngân sách còn lại"
+  value={money(budget.remaining)}
+  note={budget.count ? `${budget.count} ngân sách đang áp dụng` : "Chưa thiết lập ngân sách"}
+  tone="sand"
+  icon={<PiggyBank />}
+/>
       </section>
 
       <section className="grid gap-6 xl:grid-cols-[1.45fr_1fr]">
